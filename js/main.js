@@ -1,0 +1,58 @@
+// 表紙・結果画面・全体の流れ
+(function () {
+  const SK = globalThis.SK, R = SK.ruby, { $, el, store } = SK;
+  const root = $('#app');
+  const meta = () => Object.assign({ endings: [], lost: [], plays: 0 }, store.get('meta', {}));
+
+  const gallery = () => {
+    const m = meta();
+    SK.dialog(`<h2>${R('結末《けつまつ》の記録《きろく》')} ${m.endings.length}/${Object.keys(SK.ENDINGS).length}</h2><ul class="ends">${Object.entries(SK.ENDINGS).map(([k, e]) => (m.endings.includes(k) ? `<li><b>${R(e.n)}</b><small>${R(e.kind)}</small></li>` : `<li class="un"><b>？？？</b><small>${R('まだ聞《き》こえない')}</small></li>`)).join('')}</ul>${m.lost.length ? `<h3>${R('声《こえ》を預《あず》けた探索者《たんさくしゃ》')}</h3><p>${m.lost.map(R).join('、')}</p>` : ''}`);
+  };
+
+  const title = () => {
+    const save = store.get('save', null), ok = save && save.v === 1 && save.pc;
+    root.className = 'title cover';
+    root.innerHTML = `<div class="pic">${SK.scene('title')}</div><div class="card"><h1>${R('先鳴《さきな》りの鐘《かね》')}</h1><p>${R('この村《むら》では、こだまのほうが先《さき》に聞《き》こえる。')}</p><nav></nav>
+      <p class="warn">${R('恐怖《きょうふ》、死《し》、狂気《きょうき》の描写《びょうしゃ》があります。遊《あそ》ぶ時間《じかん》は、三十分《さんじゅっぷん》から一時間《いちじかん》ほど。')}</p></div>`;
+    const nav = $('nav', root), add = (t, fn, c) => { const b = el('button', c, R(t)); b.onclick = () => { SK.audio.start(); fn(); }; nav.append(b); };
+    if (ok) add('つづきから', () => play(save), 'main');
+    add('新《あたら》しい探索者《たんさくしゃ》を作《つく》る', async () => {
+      if (ok) {
+        const d = SK.dialog(`<h2>${R('途中《とちゅう》の物語《ものがたり》があります')}</h2><p>${R('新《あたら》しく始《はじ》めると、導入《どうにゅう》が始《はじ》まった時点《じてん》で、前《まえ》の記録《きろく》は上書《うわが》きされます。')}</p>`);
+        const b = el('button', '', R('それでも新《あたら》しく始《はじ》める')); b.onclick = () => { d.close(); fresh(); }; $('form', d).before(b); return;
+      }
+      fresh();
+    }, ok ? '' : 'main');
+    add('遊《あそ》びかた', SK.help); add('結末《けつまつ》の記録《きろく》', gallery); add('設定《せってい》', () => SK.options(false));
+  };
+  const fresh = async () => play(SK.newState(await SK.create(root), meta()));
+
+  const play = async (state) => {
+    const io = SK.table(root), g = new SK.Game(io, state);
+    io.attach(g); SK.game = g;
+    let end;
+    try { end = await SK.run(g); } catch (e) {
+      console.error(e);
+      SK.dialog(`<h2>${R('進行《しんこう》が止《と》まりました')}</h2><p>${R('申《もう》し訳《わけ》ありません。表紙《ひょうし》の「つづきから」で、直前《ちょくぜん》の場面《ばめん》へ戻《もど》れます。')}</p>`).addEventListener('close', title, { once: true });
+      return;
+    }
+    const m = meta(), E = SK.ENDINGS[end], isNew = !m.endings.includes(end);
+    if (isNew) m.endings.push(end);
+    if (E.lost) m.lost = m.lost.filter((x) => x !== SK.nameRuby(g.pc)).concat(SK.nameRuby(g.pc)).slice(-8);
+    m.plays++; store.set('meta', m); store.del('save');
+    await io.finish();
+    result(g.s, E, isNew);
+  };
+
+  const result = (s, E, isNew) => {
+    const t = s.st;
+    root.className = 'title';
+    root.innerHTML = `<div class="pic">${SK.scene(E.art)}</div><div class="card"><p class="kind">${R(E.kind)}${isNew ? `　${R('新《あたら》しい結末《けつまつ》')}` : ''}</p><h1>${R(E.n)}</h1>
+      <dl class="res"><div><dt>${R('探索者《たんさくしゃ》')}</dt><dd>${R(SK.nameRuby(s.pc))}</dd></div><div><dt>${R('残《のこ》った正気度《しょうきど》')}</dt><dd>${s.pc.san}/${s.pc.san0}</dd></div><div><dt>${R('手《て》がかり')}</dt><dd>${s.clues.length}/${Object.keys(SK.CLUES).length}</dd></div><div><dt>${R('振《ふ》ったダイス')}</dt><dd>${t.rolls}</dd></div><div><dt>${R('決定的成功《けっていてきせいこう》')}・${R('大失敗《だいしっぱい》')}</dt><dd>${t.crit}・${t.fumble}</dd></div><div><dt>${R('先触《さきぶ》れを聞《き》いた回数《かいすう》')}</dt><dd>${t.fore}</dd></div><div><dt>${R('人《ひと》でなかった者《もの》')}</dt><dd>${R(SK.NPCS[s.imp].n)}</dd></div></dl><nav></nav></div>`;
+    const nav = $('nav', root), b = el('button', 'main', R('表紙《ひょうし》へ戻《もど》る')); b.onclick = title; nav.append(b);
+    const c = el('button', '', R('結末《けつまつ》の記録《きろく》')); c.onclick = gallery; nav.append(c);
+    scrollTo(0, 0);
+  };
+
+  SK.applyOpt(); title();
+})();
