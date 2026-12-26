@@ -151,7 +151,7 @@
         if (who === s.imp) {
           await g.n(`${SK.NPCS[who].n}は、ゆっくりと立《た》ち上《あ》がった。`, '「よく」「わかった」「わかったね」「よくわかったね」。いくつもの声《こえ》が、唇《くちびる》より先《さき》に、ばらばらに降《ふ》ってくる。');
           await g.san('1', '1d6');
-          const proof = ['foot', 'lips'].filter((x) => g.knows(x)).length;
+          const proof = (g.knows('foot') ? 1 : 0) + (g.knows('lips') && (!s.f.lips || s.f.lips.includes(who)) ? 1 : 0);
           await g.gm(proof ? '動《うご》かぬ証拠《しょうこ》があります。ボーナスダイスを。' : '証拠《しょうこ》はない。それでも言《い》い当《あ》てた。……見事《みごと》です。');
           const k = await g.choose([{ id: 'persuade', t: '「お前《まえ》の親《おや》は、あの鐘《かね》の中《なか》にいる」と告《つ》げる', k: 'persuade', bonus: proof }, { id: 'pow', t: '目《め》をそらさず、鐘《かね》へ向《む》かえと命《めい》じる', k: 'pow', bonus: proof }, { id: 'psych', t: '寂《さび》しさに気《き》づいてやる', k: 'psych', bonus: proof }]);
           if ((await g.check(k, { bonus: proof })).ok) throw new SK.EndSignal('kodamabito');

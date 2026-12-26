@@ -197,6 +197,36 @@ dialog h2{font-size:1.35em;line-height:1.9}select{background:var(--ink);border:1
   .itemcard{grid-template-columns:5rem 1fr}#dlg{padding:1rem 1.1rem}.rg{grid-template-columns:8rem 1fr}
   .stat{grid-template-columns:1fr auto auto;gap:.2rem .8rem}.stat .ex{display:none}.stat .nm{grid-column:1/-1}.stat small{margin-left:.6em}.stat .dice{justify-self:start}
   .gear{grid-template-columns:1fr}.title .card{padding:1.5rem 1.2rem}.title h1{font-size:2.1em}
-  .title>.pic{bottom:42%;overflow:hidden}.cover>.pic svg{width:250%;margin-left:-5%}.title>.pic::after{background:linear-gradient(transparent 45%,#0c1211)}
+  .title>.pic{bottom:42%;overflow:hidden}.title>.pic::after{background:linear-gradient(transparent 45%,#0c1211)}
 }
+/* 表紙の鐘 */
+.title>.pic::after{pointer-events:none}
+#bell{cursor:pointer;outline:0}#bell:focus-visible rect:last-child{stroke:var(--lamp);stroke-width:2}
+.swing{transform-box:fill-box;transform-origin:50% 0}
+.toll .swing{animation:toll 4.5s ease-out both}
+@keyframes toll{0%{transform:rotate(0)}7%{transform:rotate(5deg)}21%{transform:rotate(-4deg)}36%{transform:rotate(3deg)}52%{transform:rotate(-2deg)}70%{transform:rotate(1deg)}100%{transform:rotate(0)}}
+.unlock{color:var(--lamp);border:1px solid var(--lamp);border-radius:4px;padding:.3rem .9rem;margin-top:1rem}
+.hid{display:block;color:var(--dim);font-size:.75em}
+/* せまい画面では、鐘の絵を上、ボタンを下に分ける（鐘がボタンに隠れて押せなくならないように） */
+@media(max-width:900px){
+  .title.cover{flex-direction:column;align-items:stretch}.cover>.pic{position:relative;inset:auto;height:24rem;flex:none;overflow:hidden}
+  .cover>.pic svg{width:72rem;height:24rem;max-width:none}.cover>.pic::after{background:linear-gradient(transparent 80%,#0c1211)}
+  .cover .card{width:100%;margin:0;padding-top:.4rem}
+}
+@media(max-width:640px){
+  .cover>.pic{height:15rem}.cover>.pic svg{width:45rem;height:15rem;margin-left:calc(50vw - 14.06rem)}
+  .cover nav{grid-template-columns:1fr 1fr;margin:.8rem 0}.cover nav .main{grid-column:1/-1}.cover nav button{padding-inline:.3em}
+}
+/* 設定資料 */
+#dlg.lore{width:min(58rem,97vw);max-width:none;height:92vh;max-height:92vh;overflow:hidden}
+#dlg.lore[open]{display:flex;flex-direction:column}
+.lore .tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 .8rem}.lore .tabs button{padding:.2em .9em}.lore .tabs .on{background:var(--patina);color:#0c1211}
+.lorebody{flex:1;min-height:0;overflow-y:auto;padding-right:.8rem;font-size:calc(var(--fs)*.9);line-height:2.1;outline:0}
+.lorebody section{border-top:1px solid var(--line);padding:1rem 0 1.2rem}.lorebody section.who{display:grid;grid-template-columns:7rem 1fr;gap:1.2rem;align-items:start}
+.lorebody h3{color:var(--lamp);margin:0}.lorebody p{margin:.3em 0}.lorebody .read{font-size:.75em;margin-top:.4rem}
+.lwho svg{width:100%;border-radius:4px;display:block}.lart svg{display:block;width:100%;height:11rem;border-radius:4px;margin-bottom:.6rem}
+.album,.papers{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:.8rem;margin-top:.6rem}
+.album button,.papers button{padding:.5rem;display:grid;gap:.3rem;justify-items:center}.album svg{width:100%;height:7rem;display:block;border-radius:3px}.papers .icon,.papers svg{width:4rem;height:4rem}
+.album .on{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
+@media(max-width:640px){.lorebody section.who{grid-template-columns:1fr}.lwho{width:6rem}.lorebody{padding-right:.3rem}}
 @media(prefers-reduced-motion:reduce){:root[data-motion=auto] *,:root[data-motion=auto] *::before,:root[data-motion=auto] *::after{animation:none!important;transition:none!important}}

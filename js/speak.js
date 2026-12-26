@@ -9,10 +9,10 @@
     shino: [1.12, 0.92], kurobe: [0.6, 1], chizuru: [1.2, 1.08], gencho: [0.55, 0.86], suzu: [1.5, 1], kaoru: [0.9, 1.05], me: [1, 1],
   };
   const LOW = ['gm_oboro', 'gm_kuro', 'kurobe', 'gencho', 'kaoru'];
-  // 読み間違えやすい語は、かなで渡す。それ以外は漢字のまま渡すほうが抑揚が自然になる
-  const HARD = /[谺撞窟蝋榊朧薫]|音無|志乃|千鶴|黒部|玄澄|九郎|小夜|女将|水城|環|返し|庫裏|名主|過去帳|声納|音ノ|故ニ|喰|龕|出目|目星|先触|何処|辺り|身体|後ろ|其|己/; // noruby
-  const ODD = { 音: 'ね', 人: 'ひと', 家: 'うち', 中: 'なか', 何: 'なに', 前: 'まえ', 後: 'あと', 方: 'かた', 上: 'うえ', 下: 'した', 頁: 'ページ', 他: 'ほか', 主: 'ぬし', 手: 'て', 目: 'め', 間: 'ま', 外: 'そと', 内: 'うち', 底: 'そこ', 縁: 'ふち', 一: 'ひと', 二: 'ふた', 三: 'みっ', 四: 'よっ', 声: 'こえ' }; // noruby
-  const text = (t) => String(t).replace(new RegExp('｜([^《｜]+)《([^》]+)》|([' + SK.KANJI + ']+)《([^》]+)》', 'g'), (_, a, b, c, d) => (a ? b : HARD.test(c) || ODD[c] === d ? d : c)).replace(/[『』「」【】（）]/g, '、').replace(/[―…＿]+/g, '、').replace(/、{2,}/g, '、').replace(/^、|\n/g, '');
+  // 漢字は、ふりがなのとおりに読ませる。読みをカタカナ、送りがなや助詞をひらがなで渡すと、
+  // 語の切れ目が伝わり、助詞の「は」「へ」も「わ」「え」と読まれる（ひらがなだけで渡すと、ここを間違えやすい）
+  const kata = (x) => x.replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 96));
+  const text = (t) => String(t).replace(new RegExp('｜([^《｜]+)《([^》]+)》|([' + SK.KANJI + ']+)《([^》]+)》', 'g'), (_, a, b, c, d) => kata(b || d)).replace(/[『』「」【】（）]/g, '、').replace(/[―…＿]+/g, '、').replace(/、{2,}/g, '、').replace(/、(?=[。？！])/g, '').replace(/^、|\n/g, '');
   let voices = [], mute = 0, busy = 0, wait = [], keep = [], gen = 0;
   const load = () => { voices = S ? S.getVoices().filter((v) => /^ja/i.test(v.lang)) : []; };
   if (S) { load(); S.addEventListener && S.addEventListener('voiceschanged', load); }

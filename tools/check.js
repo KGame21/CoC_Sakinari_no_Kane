@@ -1,12 +1,12 @@
 // 検査: node tools/check.js … ルビの付け忘れ検査と、自動プレイによる完走テスト
 const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
 for (const f of ['core', 'gm', 'docs', 'scenario', 'finale']) require(path.join(root, 'js', f + '.js'));
-require(path.join(root, 'js/dice.js'));
+require(path.join(root, 'js/dice.js')); require(path.join(root, 'js/lore.js'));
 const SK = globalThis.SK;
 let bad = 0;
 
 // 1. ルビ: コメントを除いた全ソースに、裸の漢字が残っていないか
-for (const f of ['js/core.js', 'js/gm.js', 'js/scenario.js', 'js/finale.js', 'js/ui.js', 'js/create.js', 'js/main.js', 'js/docs.js', 'js/dice.js', 'js/avatar.js', 'js/icons.js', 'js/speak.js', 'js/audio.js', 'index.html']) {
+for (const f of ['js/core.js', 'js/gm.js', 'js/scenario.js', 'js/finale.js', 'js/ui.js', 'js/create.js', 'js/main.js', 'js/docs.js', 'js/dice.js', 'js/avatar.js', 'js/icons.js', 'js/speak.js', 'js/audio.js', 'js/lore.js', 'index.html']) {
   const p = path.join(root, f);
   if (!fs.existsSync(p)) continue;
   fs.readFileSync(p, 'utf8').split('\n').forEach((l, i) => {
@@ -28,6 +28,16 @@ if (process.argv.includes('--dict')) {
 
 // ダイスの立体: どの面にも頂点が三つ以上あるか
 for (const [n, s] of Object.entries(SK.diceShapes)) if (s.F.length !== +n || s.F.some((f) => f.f.length < 3 || !(f.size > 0))) { bad++; console.log('ダイスの形が壊れています', n); }
+
+// 心理学は、出目も成否も画面に出さない
+const hiddenTest = async () => {
+  const pc = { name: 'テスト', kana: '', job: 'doctor', stats: Object.fromEntries(Object.keys(SK.STATS).map((k) => [k, 50])), anchor: SK.ANCHORS[0], items: [] };
+  pc.skills = SK.autoSkills(pc); SK.finishPc(pc);
+  const n = { ok: 0, ng: 0 }, out = new Set(), leak = () => { throw new Error('心理学の判定が見えている'); };
+  const g = new SK.Game({ para: async (k, t) => out.add(SK.plain(t)), roll: leak, choose: leak, secret() {}, update() {} }, SK.newState(pc, { lost: [] }));
+  for (let i = 0; i < 400; i++) n[(await g.check('psych')).ok ? 'ok' : 'ng']++;
+  if (out.size !== 1 || /\d|成功|失敗/.test([...out][0]) || !n.ok || !n.ng) throw new Error('心理学の判定の表示がおかしい ' + [...out]);
+};
 
 // 2. 自動プレイ
 const N = +(process.argv.find((a) => /^\d+$/.test(a)) || 2000);
@@ -78,6 +88,7 @@ async function play(smart) {
   return e;
 }
 (async () => {
+  await hiddenTest();
   for (const smart of [false, true]) {
     const t = {};
     for (let i = 0; i < N; i++) { const e = await play(smart); t[e] = (t[e] || 0) + 1; tally[e] = 1; }

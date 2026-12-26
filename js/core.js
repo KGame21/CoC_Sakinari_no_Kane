@@ -203,6 +203,7 @@
 
     // 技能判定。失敗しても「幸運を使う」「無理をする」を選べる。戻り値 {ok,lvl,pushed}
     async check(k, { diff = 1, bonus = 0, push = true, luck = true, whim = true } = {}) {
+      if (k === 'psych') return this.hidden(k, diff, bonus);
       const s = this.s, base = this.val(k), target = Math.floor(base / diff);
       bonus += this.mods(k);
       if (whim && d(100) <= SK.GMS[s.gm].whim) {
@@ -237,6 +238,15 @@
         return { ok: false, lvl, v, pushed: true };
       }
       return { ok: false, lvl, v };
+    }
+    // GM が隠れて振る判定（心理学）。出目も成否も画面や記録に出さず、振り直しもできない。
+    // 結果は、呼んだ場面が GM の見立てとして文章だけで伝える。間違った見立てのこともある
+    async hidden(k, diff = 1, bonus = 0) {
+      const base = this.val(k), target = Math.floor(base / diff), b = Math.max(-2, Math.min(2, bonus + this.mods(k))), ones = d(10) - 1;
+      const vals = Array.from({ length: Math.abs(b) + 1 }, () => (d(10) - 1) * 10 + ones || 100), v = b >= 0 ? Math.min(...vals) : Math.max(...vals), lvl = this.judge(v, base, target);
+      this.s.st.rolls++; this.io.secret();
+      await this.sys(`【${SK.label(k)}】GMが、ついたての陰《かげ》でダイスを振《ふ》った。`);
+      return { ok: lvl > 0, lvl };
     }
     async report(v, target, lvl) {
       if (lvl === 4) this.s.st.crit++;
@@ -375,7 +385,8 @@
       if (sk && !tried) {
         await this.gm('なるほど、予定《よてい》にはありませんが……振《ふ》ってみましょう。');
         const r = await this.check(sk, { push: false, luck: false });
-        if (r.ok) await this.gm(d(2) === 1 ? SK.hint(this.s) : pick(SK.ADLIB.good));
+        if (sk === 'psych') await this.gm(r.ok ? SK.hint(this.s) : '相手《あいて》は、落《お》ち着《つ》いているように見《み》えます。');
+        else if (r.ok) await this.gm(d(2) === 1 ? SK.hint(this.s) : pick(SK.ADLIB.good));
         else await this.gm(pick(SK.ADLIB.bad));
         return null;
       }

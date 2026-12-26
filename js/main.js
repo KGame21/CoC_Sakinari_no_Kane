@@ -6,7 +6,7 @@
 
   const gallery = () => {
     const m = meta();
-    SK.dialog(`<h2>${R('結末《けつまつ》の記録《きろく》')} ${m.endings.length}/${Object.keys(SK.ENDINGS).length}</h2><ul class="ends">${Object.entries(SK.ENDINGS).map(([k, e]) => (m.endings.includes(k) ? `<li><b>${R(e.n)}</b><small>${R(e.kind)}</small></li>` : `<li class="un"><b>？？？</b><small>${R('まだ聞《き》こえない')}</small></li>`)).join('')}</ul>${m.lost.length ? `<h3>${R('声《こえ》を預《あず》けた探索者《たんさくしゃ》')}</h3><p>${m.lost.map(R).join('、')}</p>` : ''}`);
+    SK.dialog(`<h2>${R('結末《けつまつ》の記録《きろく》')} ${m.endings.length}/${Object.keys(SK.ENDINGS).length}</h2><ul class="ends">${Object.entries(SK.ENDINGS).map(([k, e]) => (m.endings.includes(k) ? `<li><b>${R(e.n)}</b><small>${R(e.kind)}</small></li>` : `<li class="un"><b>？？？</b><small>${R('まだ聞《き》こえない')}</small></li>`)).join('')}</ul>${SK.loreOpen(m) ? '' : `<p class="note">${R('真《しん》の結末《けつまつ》にたどり着《つ》くと、物語《ものがたり》の裏側《うらがわ》を記《しる》した「設定資料《せっていしりょう》」が開《ひら》きます。')}</p>`}${m.lost.length ? `<h3>${R('声《こえ》を預《あず》けた探索者《たんさくしゃ》')}</h3><p>${m.lost.map(R).join('、')}</p>` : ''}`);
   };
 
   const title = () => {
@@ -14,6 +14,14 @@
     root.className = 'title cover'; SK.audio.music('theme'); SK.speak.stop();
     root.innerHTML = `<div class="pic">${SK.scene('title')}</div><div class="card"><h1>${R('先鳴《さきな》りの鐘《かね》')}</h1><p>${R('この村《むら》では、こだまのほうが先《さき》に聞《き》こえる。')}</p><nav></nav>
       <p class="warn">${R('恐怖《きょうふ》、死《し》、狂気《きょうき》の描写《びょうしゃ》があります。遊《あそ》ぶ時間《じかん》は、三十分《さんじゅっぷん》から一時間《いちじかん》ほど。')}</p></div>`;
+    // 鐘に触れると、鳴る。続けて押しても音が重なりすぎないように、少し間をあける
+    const bell = $('#bell', root); let last = 0;
+    const toll = () => {
+      const now = Date.now(); if (now - last < 700) return; last = now;
+      SK.audio.start(); SK.audio.bell();
+      bell.classList.remove('toll'); bell.getBoundingClientRect(); bell.classList.add('toll');
+    };
+    if (bell) { bell.closest('svg').removeAttribute('aria-hidden'); bell.onclick = toll; bell.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toll(); } }; }
     const nav = $('nav', root), add = (t, fn, c) => { const b = el('button', c, R(t)); b.onclick = () => { SK.audio.start(); fn(); }; nav.append(b); };
     if (ok) { add('つづきから', () => play(save, store.get('log', [])), 'main'); if (save.pc.look) nav.lastChild.prepend(el('span', 'thumb', SK.avatar(save.pc.look))); }
     add('新《あたら》しい探索者《たんさくしゃ》を作《つく》る', async () => {
@@ -23,7 +31,7 @@
       }
       fresh();
     }, ok ? '' : 'main');
-    add('遊《あそ》びかた', SK.help); add('結末《けつまつ》の記録《きろく》', gallery); add('設定《せってい》', () => SK.options(false));
+    add('遊《あそ》びかた', SK.help); add('結末《けつまつ》の記録《きろく》', gallery); if (SK.loreOpen(meta())) add('設定資料《せっていしりょう》', SK.lore); add('設定《せってい》', () => SK.options(false));
     if (SK.speak.ok()) { const t = () => `読《よ》み上《あ》げ：${SK.opt.speak ? '入《いり》' : '切《きり》'}`; add(t(), () => { SK.opt.speak = !SK.opt.speak; SK.applyOpt(); nav.lastChild.innerHTML = R(t()); if (SK.opt.speak) SK.speak.say('先《さき》鳴《な》りの鐘《かね》'); else SK.speak.stop(); }); }
   };
   const fresh = async () => { SK.audio.music('desk'); play(SK.newState(await SK.create(root), meta())); };
@@ -53,6 +61,10 @@
       <dl class="res"><div><dt>${R('探索者《たんさくしゃ》')}</dt><dd>${R(SK.nameRuby(s.pc))}</dd></div><div><dt>${R('残《のこ》った正気度《しょうきど》')}</dt><dd>${s.pc.san}/${s.pc.san0}</dd></div><div><dt>${R('手《て》がかり')}</dt><dd>${s.clues.length}/${Object.keys(SK.CLUES).length}</dd></div><div><dt>${R('振《ふ》ったダイス')}</dt><dd>${t.rolls}</dd></div><div><dt>${R('大成功《だいせいこう》')}・${R('致命的失敗《ちめいてきしっぱい》')}</dt><dd>${t.crit}・${t.fumble}</dd></div><div><dt>${R('先触《さきぶ》れを聞《き》いた回数《かいすう》')}</dt><dd>${t.fore}</dd></div><div><dt>${R('人《ひと》でなかった者《もの》')}</dt><dd>${R(SK.NPCS[s.imp].n)}</dd></div></dl><nav></nav></div>`;
     const nav = $('nav', root), b = el('button', 'main', R('表紙《ひょうし》へ戻《もど》る')); b.onclick = title; nav.append(b);
     const c = el('button', '', R('結末《けつまつ》の記録《きろく》')); c.onclick = gallery; nav.append(c);
+    if (SK.loreOpen(meta())) {
+      const l = el('button', '', R('設定資料《せっていしりょう》を読《よ》む')); l.onclick = SK.lore; nav.append(l);
+      if (isNew && E === SK.ENDINGS.wa) nav.before(el('p', 'unlock', R('「設定資料《せっていしりょう》」が開《ひら》きました。表紙《ひょうし》からも、いつでも読《よ》めます。')));
+    }
     scrollTo(0, 0);
   };
 
