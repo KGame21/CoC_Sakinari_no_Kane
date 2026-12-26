@@ -11,11 +11,11 @@
 
   const title = () => {
     const save = store.get('save', null), ok = save && save.v === 1 && save.pc;
-    root.className = 'title cover';
+    root.className = 'title cover'; SK.audio.music('theme'); SK.speak.stop();
     root.innerHTML = `<div class="pic">${SK.scene('title')}</div><div class="card"><h1>${R('先鳴《さきな》りの鐘《かね》')}</h1><p>${R('この村《むら》では、こだまのほうが先《さき》に聞《き》こえる。')}</p><nav></nav>
       <p class="warn">${R('恐怖《きょうふ》、死《し》、狂気《きょうき》の描写《びょうしゃ》があります。遊《あそ》ぶ時間《じかん》は、三十分《さんじゅっぷん》から一時間《いちじかん》ほど。')}</p></div>`;
     const nav = $('nav', root), add = (t, fn, c) => { const b = el('button', c, R(t)); b.onclick = () => { SK.audio.start(); fn(); }; nav.append(b); };
-    if (ok) add('つづきから', () => play(save), 'main');
+    if (ok) { add('つづきから', () => play(save, store.get('log', [])), 'main'); if (save.pc.look) nav.lastChild.prepend(el('span', 'thumb', SK.avatar(save.pc.look))); }
     add('新《あたら》しい探索者《たんさくしゃ》を作《つく》る', async () => {
       if (ok) {
         const d = SK.dialog(`<h2>${R('途中《とちゅう》の物語《ものがたり》があります')}</h2><p>${R('新《あたら》しく始《はじ》めると、導入《どうにゅう》が始《はじ》まった時点《じてん》で、前《まえ》の記録《きろく》は上書《うわが》きされます。')}</p>`);
@@ -24,11 +24,13 @@
       fresh();
     }, ok ? '' : 'main');
     add('遊《あそ》びかた', SK.help); add('結末《けつまつ》の記録《きろく》', gallery); add('設定《せってい》', () => SK.options(false));
+    if (SK.speak.ok()) { const t = () => `読《よ》み上《あ》げ：${SK.opt.speak ? '入《いり》' : '切《きり》'}`; add(t(), () => { SK.opt.speak = !SK.opt.speak; SK.applyOpt(); nav.lastChild.innerHTML = R(t()); if (SK.opt.speak) SK.speak.say('先《さき》鳴《な》りの鐘《かね》'); else SK.speak.stop(); }); }
   };
-  const fresh = async () => play(SK.newState(await SK.create(root), meta()));
+  const fresh = async () => { SK.audio.music('desk'); play(SK.newState(await SK.create(root), meta())); };
 
-  const play = async (state) => {
-    const io = SK.table(root), g = new SK.Game(io, state);
+  const play = async (state, log = []) => {
+    if (!state.pc.look) state.pc.look = SK.jobLook(state.pc.job); // 旧版の記録には肖像がない
+    const io = SK.table(root, log), g = new SK.Game(io, state);
     io.attach(g); SK.game = g;
     let end;
     try { end = await SK.run(g); } catch (e) {
@@ -39,20 +41,22 @@
     const m = meta(), E = SK.ENDINGS[end], isNew = !m.endings.includes(end);
     if (isNew) m.endings.push(end);
     if (E.lost) m.lost = m.lost.filter((x) => x !== SK.nameRuby(g.pc)).concat(SK.nameRuby(g.pc)).slice(-8);
-    m.plays++; store.set('meta', m); store.del('save');
+    m.plays++; store.set('meta', m); store.del('save'); store.del('log');
     await io.finish();
     result(g.s, E, isNew);
   };
 
   const result = (s, E, isNew) => {
     const t = s.st;
-    root.className = 'title';
-    root.innerHTML = `<div class="pic">${SK.scene(E.art)}</div><div class="card"><p class="kind">${R(E.kind)}${isNew ? `　${R('新《あたら》しい結末《けつまつ》')}` : ''}</p><h1>${R(E.n)}</h1>
-      <dl class="res"><div><dt>${R('探索者《たんさくしゃ》')}</dt><dd>${R(SK.nameRuby(s.pc))}</dd></div><div><dt>${R('残《のこ》った正気度《しょうきど》')}</dt><dd>${s.pc.san}/${s.pc.san0}</dd></div><div><dt>${R('手《て》がかり')}</dt><dd>${s.clues.length}/${Object.keys(SK.CLUES).length}</dd></div><div><dt>${R('振《ふ》ったダイス')}</dt><dd>${t.rolls}</dd></div><div><dt>${R('決定的成功《けっていてきせいこう》')}・${R('大失敗《だいしっぱい》')}</dt><dd>${t.crit}・${t.fumble}</dd></div><div><dt>${R('先触《さきぶ》れを聞《き》いた回数《かいすう》')}</dt><dd>${t.fore}</dd></div><div><dt>${R('人《ひと》でなかった者《もの》')}</dt><dd>${R(SK.NPCS[s.imp].n)}</dd></div></dl><nav></nav></div>`;
+    root.className = 'title result';
+    root.innerHTML = `<div class="pic">${SK.scene(E.art)}</div><div class="card"><p class="kind">${R(E.kind)}${isNew ? `　${R('新《あたら》しい結末《けつまつ》')}` : ''}</p><div class="rh">${SK.avatar(s.pc.look, { san: s.pc.san / Math.max(1, s.pc.san0) })}<h1>${R(E.n)}</h1></div>
+      <dl class="res"><div><dt>${R('探索者《たんさくしゃ》')}</dt><dd>${R(SK.nameRuby(s.pc))}</dd></div><div><dt>${R('残《のこ》った正気度《しょうきど》')}</dt><dd>${s.pc.san}/${s.pc.san0}</dd></div><div><dt>${R('手《て》がかり')}</dt><dd>${s.clues.length}/${Object.keys(SK.CLUES).length}</dd></div><div><dt>${R('振《ふ》ったダイス')}</dt><dd>${t.rolls}</dd></div><div><dt>${R('大成功《だいせいこう》')}・${R('致命的失敗《ちめいてきしっぱい》')}</dt><dd>${t.crit}・${t.fumble}</dd></div><div><dt>${R('先触《さきぶ》れを聞《き》いた回数《かいすう》')}</dt><dd>${t.fore}</dd></div><div><dt>${R('人《ひと》でなかった者《もの》')}</dt><dd>${R(SK.NPCS[s.imp].n)}</dd></div></dl><nav></nav></div>`;
     const nav = $('nav', root), b = el('button', 'main', R('表紙《ひょうし》へ戻《もど》る')); b.onclick = title; nav.append(b);
     const c = el('button', '', R('結末《けつまつ》の記録《きろく》')); c.onclick = gallery; nav.append(c);
     scrollTo(0, 0);
   };
 
   SK.applyOpt(); title();
+  // 端末の声の一覧は遅れて届くことがあるので、表紙のボタンを出し直す
+  setTimeout(() => { if (root.classList.contains('cover') && SK.speak.ok() && !document.querySelector('dialog[open]')) title(); }, 900);
 })();

@@ -11,6 +11,7 @@
   SK.esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   SK.ruby = (t) => SK.esc(t).replace(RUBY, (_, a, b, c, d) => `<ruby>${a || c}<rt>${b || d}</rt></ruby>`);
   SK.plain = (t) => String(t).replace(RUBY, (_, a, b, c) => a || c);
+  SK.kana = (t) => String(t).replace(new RegExp('｜([^《｜]+)《([^》]+)》|([' + KANJI + ']+)《([^》]+)》', 'g'), (_, a, b, c, d) => b || d);
   SK.naked = (t) => (String(t).replace(RUBY, '').match(new RegExp('[' + KANJI + ']+', 'g')) || []);
   SK.cleanInput = (t, n = 16) => String(t || '').replace(/[《》｜<>&"]/g, '').trim().slice(0, n);
 
@@ -76,6 +77,13 @@
   SK.NAMES = [['三枝 朔', 'さえぐさ さく'], ['鷺沼 透', 'さぎぬま とおる'], ['葛城 澪', 'かつらぎ みお'], ['久世 灯', 'くぜ あかり'], ['日下部 凪', 'くさかべ なぎ'], ['御影 千早', 'みかげ ちはや'], ['有馬 環', 'ありま たまき'], ['笹目 渉', 'ささめ わたる']];
 
   SK.nameRuby = (pc) => (pc.kana ? `｜${pc.name}《${pc.kana}》` : pc.name);
+  // 下の一桁と、十の位のダイスを振りなおす数(bonus)から、目標以下が出る確率(%)を求める
+  SK.odds = (target, bonus) => {
+    const n = Math.abs(bonus); let hit = 0, all = 0;
+    const go = (left, ones, best) => { if (!left) { all++; if (best <= target) hit++; return; } for (let t = 0; t < 10; t++) { const v = t * 10 + ones || 100; go(left - 1, ones, best == null ? v : bonus > 0 ? Math.min(best, v) : Math.max(best, v)); } };
+    for (let o = 0; o < 10; o++) go(n + 1, o, null);
+    return Math.round((hit / all) * 100);
+  };
   SK.label = (k) => (k === 'san' ? '正気度《しょうきど》' : (SK.STATS[k] || SK.SKILLS[k])[0]);
   SK.finishPc = (pc) => {
     const t = pc.stats;
@@ -87,14 +95,15 @@
   };
   SK.baseSkills = (stats) => Object.fromEntries(Object.entries(SK.SKILLS).map(([k, v]) => [k, k === 'dodge' ? Math.floor(stats.dex / 2) : v[1]]));
   // 「おまかせ」配分。職業点は職業技能へ、興味点はそれ以外へ。
-  SK.autoSkills = (pc) => {
-    const sk = SK.baseSkills(pc.stats), job = SK.JOBS[pc.job].sk;
+  SK.autoSkills = (pc, from) => {
+    const base = SK.baseSkills(pc.stats), sk = { ...(from || base) }, job = SK.JOBS[pc.job].sk;
+    const used = (j) => Object.keys(sk).filter((k) => job.includes(k) === j).reduce((a, k) => a + sk[k] - base[k], 0), usedA = used(true), usedB = used(false);
     const spend = (pts, keys, cap) => {
       let guard = 999;
       while (pts >= 5 && guard--) { const k = pick(keys); if (sk[k] + 5 <= cap) { sk[k] += 5; pts -= 5; } }
     };
-    spend(pc.stats.edu * 4, job, 80);
-    spend(pc.stats.int * 2, Object.keys(sk).filter((k) => !job.includes(k) && k !== 'myth'), 60);
+    spend(pc.stats.edu * 4 - usedA, job, 80);
+    spend(pc.stats.int * 2 - usedB, Object.keys(sk).filter((k) => !job.includes(k) && k !== 'myth'), 60);
     return sk;
   };
 
@@ -119,10 +128,13 @@
       v: 1, pc, gm, ghost,
       phase: 'prologue', slot: 0, res: 0, fore: null, canFore: false, anchorUsed: false,
       imp, phrase: d(3) - 1, spare: pick(['shino', 'kurobe', 'chizuru'].filter((x) => x !== imp)),
-      f: {}, clues: [], visited: {}, cond: [], deck: shuffle(Object.keys(SK.EVENTS)),
+      f: {}, clues: [], docs: [], visited: {}, cond: [], deck: shuffle(Object.keys(SK.EVENTS)),
       st: { rolls: 0, crit: 0, fumble: 0, fore: 0, luck: 0 },
     };
   };
+
+  // 技能名が書かれていない自由宣言を、動作のことばから読み取る
+  const VERBS = [[/しらべ|さがす|さぐ|みまわ|のぞ|調べ|探|見回|覗|観察/, 'spot'], [/きく|きこ|みみ|聞|耳/, 'listen'], [/かくれ|しのび|隠れ|忍/, 'stealth'], [/よむ|よんで|読/, 'library'], [/うた|ふえ|歌|唄|笛/, 'music'], [/なお|直す|修理/, 'mech'], [/のぼ|登/, 'climb'], [/はなし|たのむ|話し|頼/, 'persuade']]; // noruby
 
   class Game {
     constructor(io, state) { this.io = io; this.s = state; }
@@ -132,6 +144,14 @@
     async n(...t) { for (const x of t) await this.io.para('n', x); }
     async gm(...t) { for (const x of t) await this.io.para('gm', SK.voice(this.s.gm, x)); }
     async sys(...t) { for (const x of t) await this.io.para('sys', x); }
+    // 手紙や書き物を開いて見せる。keep なら持ち物に残り、いつでも読み返せる
+    async doc(id, v = null, keep = true) {
+      const ds = (this.s.docs = this.s.docs || []);
+      const isNew = keep && !ds.some((x) => x.id === id);
+      if (isNew) { ds.push({ id, v }); this.io.update(); }
+      await this.io.doc(id, v, isNew);
+    }
+    mood(track) { this.io.mood(track); }
     async npc(who, ...t) { for (const x of t) await this.io.para('npc', x, who); }
     art(id) { this.io.art(id); }
     // GM の口調ごとの一言。台詞が無い種類なら黙る。
@@ -145,7 +165,12 @@
     }
     chance(k, diff = 1) { return Math.floor(this.val(k) / diff); }
 
-    async give(i) { if (!this.has(i)) { this.pc.items.push(i); this.io.update(); await this.sys(`【持《も》ち物《もの》】${SK.ITEMS[i][0]}を手《て》に入《い》れた。`); } }
+    // 持ち物と一時的狂気による、ダイスの増減
+    mods(k) { return (this.pc.items.some((i) => SK.ITEM_BONUS[i] === k) ? 1 : 0) - (this.s.cond.some((c) => c.sk.includes(k)) ? 1 : 0); }
+    // その場所であと何回行動できるか
+    async left(n) { await this.sys(`（ここでできることは、あと${n > 1 ? '二《ふた》つ' : '一《ひと》つ'}）`); }
+
+    async give(i) { if (!this.has(i)) { this.pc.items.push(i); this.io.update(); await this.io.para('sys', `【持《も》ち物《もの》】${SK.ITEMS[i][0]}を手《て》に入《い》れた。`, i); } }
     lose(i) { this.pc.items = this.pc.items.filter((x) => x !== i); this.io.update(); }
     async clue(id) {
       if (this.s.clues.includes(id)) return;
@@ -154,9 +179,10 @@
     }
     knows(id) { return this.s.clues.includes(id); }
 
-    async d100(label, target, bonus) {
+    // lvl(v): 出目から成否の段階を返す関数。words: 画面に出す言葉を [失敗, 成功] で差し替える
+    async d100(label, target, bonus, lvl = (v) => (v <= target ? 1 : 0), words = null) {
       let v, tens = [], ones = null, fated = false;
-      if (this.s.fore != null) { v = this.s.fore; this.s.fore = null; fated = true; }
+      if (this.s.fore != null) { v = this.s.fore; this.s.fore = null; fated = true; ones = v % 10; tens = [Math.floor((v % 100) / 10)]; }
       else {
         ones = d(10) - 1;
         for (let i = 0; i <= Math.abs(bonus); i++) tens.push(d(10) - 1);
@@ -164,7 +190,7 @@
         v = bonus >= 0 ? Math.min(...vals) : Math.max(...vals);
       }
       this.s.st.rolls++;
-      await this.io.roll({ kind: 'd100', label, target, v, bonus, fated });
+      await this.io.roll({ kind: 'd100', label, target, v, bonus: fated ? 0 : bonus, fated, tens, ones, lvl: lvl(v), words });
       this.io.update();
       return v;
     }
@@ -178,8 +204,7 @@
     // 技能判定。失敗しても「幸運を使う」「無理をする」を選べる。戻り値 {ok,lvl,pushed}
     async check(k, { diff = 1, bonus = 0, push = true, luck = true, whim = true } = {}) {
       const s = this.s, base = this.val(k), target = Math.floor(base / diff);
-      if (s.cond.some((c) => c.sk.includes(k))) bonus--;
-      if (this.pc.items.some((i) => SK.ITEM_BONUS[i] === k)) bonus++;
+      bonus += this.mods(k);
       if (whim && d(100) <= SK.GMS[s.gm].whim) {
         const good = d(100) <= SK.GMS[s.gm].kind;
         bonus += good ? 1 : -1;
@@ -187,7 +212,8 @@
       }
       bonus = Math.max(-2, Math.min(2, bonus));
       const label = SK.label(k) + (diff === 2 ? '（むずかしい）' : diff === 5 ? '（きわめて難《むずか》しい）' : '');
-      let v = await this.d100(label, target, bonus), lvl = this.judge(v, base, target);
+      const rate = (x) => this.judge(x, base, target);
+      let v = await this.d100(label, target, bonus, rate), lvl = this.judge(v, base, target);
       await this.report(v, target, lvl);
       if (lvl !== 0) return { ok: lvl > 0, lvl, v };
       const cost = v - target, canLuck = luck && k !== 'luck' && cost <= 40 && this.pc.luck > cost;
@@ -204,7 +230,7 @@
       }
       if (c === 'push') {
         await this.talk('push');
-        v = await this.d100(label, target, bonus); lvl = this.judge(v, base, target);
+        v = await this.d100(label, target, bonus, rate); lvl = this.judge(v, base, target);
         await this.report(v, target, lvl);
         if (lvl > 0) return { ok: true, lvl, v };
         await this.pushPenalty();
@@ -215,7 +241,7 @@
     async report(v, target, lvl) {
       if (lvl === 4) this.s.st.crit++;
       if (lvl === -1) this.s.st.fumble++;
-      const name = { '-1': '大失敗《だいしっぱい》', 0: '失敗《しっぱい》', 1: '成功《せいこう》', 2: '見事《みごと》な成功《せいこう》', 3: '並外《なみはず》れた成功《せいこう》', 4: '決定的成功《けっていてきせいこう》' }[lvl];
+      const name = { '-1': '致命的失敗《ちめいてきしっぱい》', 0: '失敗《しっぱい》', 1: '成功《せいこう》', 2: '見事《みごと》な成功《せいこう》', 3: '並外《なみはず》れた成功《せいこう》', 4: '大成功《だいせいこう》' }[lvl];
       await this.io.para(lvl > 0 ? 'good' : 'bad', `出目《でめ》 ${v} ／ 目標《もくひょう》 ${target} … ${name}`);
       await this.talk(lvl === 4 ? 'crit' : lvl === -1 ? 'fumble' : lvl > 0 ? 'success' : 'fail', Math.abs(lvl) === 4 || lvl === -1 ? 100 : 28);
     }
@@ -267,7 +293,7 @@
       if (this.pc.san <= 0) throw new EndSignal('katarite');
       if (n >= 5) {
         await this.gm('一度《いちど》に五点《ごてん》以上《いじょう》ですね。知性《ちせい》で振《ふ》ってください。……ここは、失敗《しっぱい》したほうが幸《しあわ》せです。');
-        const v = await this.d100('知性《ちせい》', this.pc.stats.int, 0);
+        const v = await this.d100('知性《ちせい》', this.pc.stats.int, 0, (x) => (x > this.pc.stats.int ? 1 : 0), ['理解《りかい》してしまった', '理解《りかい》を拒《こば》んだ', '以下《いか》で理解《りかい》してしまう']);
         if (v > this.pc.stats.int) { await this.n('あなたの頭《あたま》は、いま見《み》たものを理解《りかい》することを拒《こば》んだ。それが救《すく》いになった。'); return; }
         const m = pick(SK.MADNESS);
         await this.n('理解《りかい》してしまった。頭《あたま》の奥《おく》で、細《ほそ》い糸《いと》が切《き》れる音《おと》がする。');
@@ -279,7 +305,7 @@
     }
     async san(ok, ng) {
       await this.gm('正気度《しょうきど》の判定《はんてい》をどうぞ。');
-      const v = await this.d100('正気度《しょうきど》', this.pc.san, 0), win = v <= this.pc.san;
+      const v = await this.d100('正気度《しょうきど》', this.pc.san, 0, undefined, ['心《こころ》が揺《ゆ》らぐ', 'こらえた']), win = v <= this.pc.san;
       await this.io.para(win ? 'good' : 'bad', `出目《でめ》 ${v} ／ 目標《もくひょう》 ${this.pc.san} … ${win ? 'こらえた' : '心《こころ》が揺《ゆ》らぐ'}`);
       await this.talk(win ? 'sanok' : 'sanng', 35);
       const e = String(win ? ok : ng);
@@ -298,11 +324,11 @@
     }
 
     // 選択。自由入力・先触れ・大切なものもここで受ける。
-    async choose(opts, { free = true } = {}) {
+    async choose(opts, { free = true, fore = true } = {}) {
       opts = opts.filter(Boolean);
       let tried = false;
       for (;;) {
-        const r = await this.io.choose(opts, { free, fore: this.s.canFore && this.s.fore == null, anchor: free && !this.s.anchorUsed && this.pc.san < this.pc.san0 });
+        const r = await this.io.choose(opts, { free, fore: fore && this.s.canFore && this.s.fore == null, anchor: free && !this.s.anchorUsed && this.pc.san < this.pc.san0 });
         if (typeof r === 'number') return opts[r].id;
         if (r.fore) await this.foretell();
         else if (r.anchor) {
@@ -326,20 +352,26 @@
     async declare(text, opts, tried) {
       await this.io.para('you', `「${SK.cleanInput(text, 60) || '……'}」`);
       const t = text.replace(/\s/g, '');
+      const hira = (x) => x.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96)), th = hira(t); // noruby
       let best = null, top = 1;
       opts.forEach((o) => {
         const l = SK.plain(o.t) + (o.k ? SK.plain(SK.label(o.k)) : '');
-        let sc = 0;
+        const lk = hira(SK.kana(o.t) + (o.k ? SK.kana(SK.label(o.k)) : '')).replace(/\s/g, '');
+        let sc = 0, sk2 = 0;
+        // ひらがなだけで書かれた宣言は、読みがな同士で比べる
+        for (let i = 0; i < th.length - 1; i++) if (lk.includes(th.slice(i, i + 2)) && !/^(する|ます|した|って|てい|いる|から|まで|を.|.を)$/.test(th.slice(i, i + 2))) sk2 += 0.8;
         for (let i = 0; i < t.length - 1; i++) {
           const b = t.slice(i, i + 2);
           if (l.includes(b)) sc += /^[ぁ-ん、。]+$/.test(b) ? 0.4 : 2;
         }
+        sc = Math.max(sc, sk2);
         if (sc > top) { top = sc; best = o; }
       });
       if (best) { await this.talk('accept'); return best.id; }
       if (/ヒント|助け|たすけ|わから|どうすれば/.test(t)) { await this.gm(SK.hint(this.s)); return null; }
       if (/祈|いの(る|り)|神/.test(t)) { await this.gm('祈《いの》るのは自由《じゆう》です。……ただ、この土地《とち》で最初《さいしょ》に返事《へんじ》をするのが、あなたの思《おも》う神《かみ》とは限《かぎ》りませんよ。'); return null; }
-      const sk = Object.keys(SK.SKILLS).find((k) => k !== 'myth' && t.includes(SK.plain(SK.SKILLS[k][0])));
+      const sk = Object.keys(SK.SKILLS).find((k) => k !== 'myth' && (t.includes(SK.plain(SK.SKILLS[k][0])) || th.includes(hira(SK.kana(SK.SKILLS[k][0])))))
+        || (VERBS.find(([re]) => re.test(th)) || [])[1];
       if (sk && !tried) {
         await this.gm('なるほど、予定《よてい》にはありませんが……振《ふ》ってみましょう。');
         const r = await this.check(sk, { push: false, luck: false });
@@ -356,12 +388,14 @@
       const s = this.s; let foe = hp;
       await this.sys(`【戦闘《せんとう》】${name}が現《あらわ》れた。`);
       for (let i = 0; i < rounds; i++) {
+        const st = foe >= hp ? '傷《きず》ひとつない' : foe > hp / 2 ? '傷《きず》ついている' : '弱《よわ》っている';
+        await this.sys(`【相手《あいて》】${st}　／　【あと${rounds - i}回《かい》】しのげば、去《さ》っていく`);
         const c = await this.choose([
           { id: 'fight', t: this.has('knife') ? 'ナイフで斬《き》りつける' : '手近《てぢか》な棒《ぼう》で殴《なぐ》りつける', k: 'fight' },
           this.has('gun') && this.pc.ammo > 0 && { id: 'gun', t: `拳銃《けんじゅう》を撃《う》つ（残《のこ》り${this.pc.ammo}発《ぱつ》）`, k: 'gun' },
-          { id: 'hide', t: '息《いき》を殺《ころ》し、音《おと》を消《け》してやり過《す》ごす', k: 'stealth' },
-          { id: 'lure', t: '石《いし》を投《な》げ、音《おと》でおびき寄《よ》せる', k: 'int' },
-          { id: 'run', t: '全力《ぜんりょく》で逃《に》げる', k: 'dex' },
+          { id: 'hide', t: '息《いき》を殺《ころ》し、音《おと》を消《け》してやり過《す》ごす（成功《せいこう》で戦《たたか》いが終《お》わる）', k: 'stealth' },
+          { id: 'lure', t: '石《いし》を投《な》げ、音《おと》でおびき寄《よ》せる（襲《おそ》われにくく、避《さ》けやすくなる）', k: 'int' },
+          { id: 'run', t: '全力《ぜんりょく》で逃《に》げる（この場所《ばしょ》の調《しら》べはあきらめる）', k: 'dex' },
         ]);
         let bonus = 0;
         if (c === 'fight' || c === 'gun') {

@@ -1,11 +1,12 @@
 // 検査: node tools/check.js … ルビの付け忘れ検査と、自動プレイによる完走テスト
 const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
-for (const f of ['core', 'gm', 'scenario', 'finale']) require(path.join(root, 'js', f + '.js'));
+for (const f of ['core', 'gm', 'docs', 'scenario', 'finale']) require(path.join(root, 'js', f + '.js'));
+require(path.join(root, 'js/dice.js'));
 const SK = globalThis.SK;
 let bad = 0;
 
 // 1. ルビ: コメントを除いた全ソースに、裸の漢字が残っていないか
-for (const f of ['js/core.js', 'js/gm.js', 'js/scenario.js', 'js/finale.js', 'js/ui.js', 'js/create.js', 'js/main.js', 'index.html']) {
+for (const f of ['js/core.js', 'js/gm.js', 'js/scenario.js', 'js/finale.js', 'js/ui.js', 'js/create.js', 'js/main.js', 'js/docs.js', 'js/dice.js', 'js/avatar.js', 'js/icons.js', 'js/speak.js', 'js/audio.js', 'index.html']) {
   const p = path.join(root, f);
   if (!fs.existsSync(p)) continue;
   fs.readFileSync(p, 'utf8').split('\n').forEach((l, i) => {
@@ -18,16 +19,19 @@ for (const f of ['js/core.js', 'js/gm.js', 'js/scenario.js', 'js/finale.js', 'js
 }
 if (process.argv.includes('--dict')) {
   const m = {};
-  for (const f of ['core', 'gm', 'scenario', 'finale', 'ui', 'create', 'main']) {
+  for (const f of ['core', 'gm', 'docs', 'scenario', 'finale', 'ui', 'create', 'main', 'dice', 'avatar', 'icons']) {
     const p = path.join(root, 'js', f + '.js'); if (!fs.existsSync(p)) continue;
     for (const x of fs.readFileSync(p, 'utf8').matchAll(new RegExp('([' + SK.KANJI + ']+)《([^》]+)》', 'g'))) (m[x[1]] = m[x[1]] || new Set()).add(x[2]);
   }
   console.log(Object.entries(m).map(([k, v]) => k + ':' + [...v].join('/')).join(' '));
 }
 
+// ダイスの立体: どの面にも頂点が三つ以上あるか
+for (const [n, s] of Object.entries(SK.diceShapes)) if (s.F.length !== +n || s.F.some((f) => f.f.length < 3 || !(f.size > 0))) { bad++; console.log('ダイスの形が壊れています', n); }
+
 // 2. 自動プレイ
 const N = +(process.argv.find((a) => /^\d+$/.test(a)) || 2000);
-const tally = {}, info = { paras: 0, rolls: 0 }, seen = new Set();
+const tally = {}, info = { paras: 0, rolls: 0 }, seen = new Set(), docs = new Set();
 async function play(smart) {
   const stats = {};
   for (const [k, v] of Object.entries(SK.STATS)) stats[k] = SK.rollExpr(v[1]).total * 5;
@@ -59,8 +63,9 @@ async function play(smart) {
       }
       return SK.d(o.length) - 1;
     },
-    roll: async (r) => { info.rolls++; if (r.kind === 'd100' && !(r.v >= 1 && r.v <= 100)) throw new Error('出目異常 ' + r.v); },
-    art() {}, secret() {}, bell() {}, update() {}, save: (s) => { saved = JSON.stringify(s); },
+    roll: async (r) => { info.rolls++; if (r.kind === 'd100' && !(r.v >= 1 && r.v <= 100)) throw new Error('出目異常 ' + r.v); if (r.kind === 'd100' && !r.tens.some((t) => (t * 10 + r.ones || 100) === r.v)) throw new Error('ダイスの目と出目が合わない'); },
+    doc: async (id, v, keep) => { const x = SK.DOCS[id](g.s, v); if (keep) docs.add(id); if (/undefined|null/.test(x.t + x.b) || SK.naked(x.t + x.b + (x.sign || '')).length) throw new Error('書き物 ' + id); },
+    art(id) { if (!SK.TRACK_OF[id]) throw new Error('曲がない絵 ' + id); }, mood() {}, secret() {}, bell() {}, update() {}, save: (s) => { saved = JSON.stringify(s); },
   };
   const g = new SK.Game(io, SK.newState(pc, { lost: SK.d(2) === 1 ? ['｜前の人《まえのひと》'] : [] }));
   if (SK.d(4) === 1) { // 保存データを経由しても続けられるか
@@ -80,7 +85,7 @@ async function play(smart) {
   }
   const miss = Object.keys(SK.ENDINGS).filter((k) => !tally[k]);
   if (miss.length) { bad++; console.log('一度も到達しない結末:', miss); }
-  console.log(`段落 ${(info.paras / N / 2).toFixed(0)}/回, ダイス ${(info.rolls / N / 2).toFixed(0)}/回, 出現した選択肢 ${seen.size} 種`);
+  console.log(`段落 ${(info.paras / N / 2).toFixed(0)}/回, ダイス ${(info.rolls / N / 2).toFixed(0)}/回, 出現した選択肢 ${seen.size} 種, 書き物 ${docs.size} 種`);
   console.log(bad ? `NG ${bad} 件` : 'すべてOK');
   process.exitCode = bad ? 1 : 0;
 })().catch((e) => { console.error(e); process.exitCode = 1; });
